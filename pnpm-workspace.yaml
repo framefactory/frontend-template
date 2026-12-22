@@ -5,7 +5,6 @@ packages:
   - "libs/lit"
 allowBuilds:
   "@parcel/watcher": false
-  "@vaadin/vaadin-usage-statistics": false
 # dependencies are installed inside the container (pnpm docker:install),
 # don't let the host's pnpm check or reinstall them before running scripts
 verifyDepsBeforeRun: false

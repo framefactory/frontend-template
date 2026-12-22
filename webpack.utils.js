@@ -81,14 +81,9 @@ WEBPACK - PROJECT BUILD CONFIGURATION
        `);
 
         const components = settings.components;
-        let configurations = null;
-
-        if (componentKey === "all") {
-            configurations = Object.keys(components).map(key => createBuildConfiguration(key, settings, isDevMode));
-        }
-        else {
-            configurations = [ createBuildConfiguration(componentKey, settings, isDevMode) ];
-        }
+        const configurations = componentKey === "all"
+            ? Object.keys(components).map(key => createBuildConfiguration(key, settings, isDevMode))
+            : [ createBuildConfiguration(componentKey, settings, isDevMode) ];
 
         if (configurations) {
             // type checking in a separate process, ts-loader only transpiles.

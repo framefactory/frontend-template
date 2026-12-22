@@ -7,14 +7,12 @@
 
 import "./styles.scss";
 
-import * as React from "react";
-import * as ReactDOM from "react-dom";
+import { createRoot } from "react-dom/client";
 
 import { Application } from "./components/Application.jsx";
 
 ////////////////////////////////////////////////////////////////////////////////
 
-ReactDOM.render(
-    <Application/>,
-    document.getElementById("main")
+createRoot(document.getElementById("main")).render(
+    <Application/>
 );
