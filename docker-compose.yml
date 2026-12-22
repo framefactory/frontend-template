@@ -1,0 +1,20 @@
+services:
+  app:
+    image: framefactory/node:26.15.1
+    container_name: ${COMPOSE_PROJECT_NAME:-frontend-template}
+    restart: unless-stopped
+
+    # webpack dev server, serves the component given by DEV_COMPONENT
+    command: [ "pnpm", "dev" ]
+
+    env_file:
+      - path: .env
+        required: false
+    # same defaults as the port mapping, so container and host always agree
+    environment:
+      DEV_SERVER_PORT: ${DEV_SERVER_PORT:-8080}
+      DEV_COMPONENT: ${DEV_COMPONENT:-default}
+    ports:
+      - ${DEV_SERVER_PORT:-8080}:${DEV_SERVER_PORT:-8080}
+    volumes:
+      - .:/app

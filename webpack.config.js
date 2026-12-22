@@ -1,30 +1,33 @@
 /**
  * Webpack project configuration
- * Version 4.7 Front-End
- * 
- * Copyright 2024 Ralph Wiedemeier, Frame Factory GmbH
+ * Version 5.0
+ *
+ * Copyright 2026 Ralph Wiedemeier, Frame Factory GmbH
  * License: MIT
  */
 
 "use strict";
 
-import * as dotenv from "dotenv";
-dotenv.config({ path: "../.env" });
+import path from "node:path";
+import * as utils from "./webpack.utils.js";
 
-import * as path from "path";
-import * as utils from "./webpack.utils.js"
-
-const projectDir = path.resolve(process.env.PWD, "..");
+const projectDir = import.meta.dirname;
 const libDir = path.resolve(projectDir, "libs");
-const projectVersion = utils.getGitDescription();
+
+// inside the container, docker compose provides the variables from .env
+utils.loadEnvFile(path.resolve(projectDir, ".env"));
+
+// get project version from root package.json
+const projectVersion = utils.getPackageJsonVersion(path.resolve(projectDir, "package.json"));
 
 export default utils.createWebpackConfig({
     projectVersion,
     defaultTarget: "web",
     useDevServer: true,
+    tsConfig: path.resolve(projectDir, "tsconfig.json"),
 
     folders: {
-         // source code
+        // source code
         source: path.resolve(projectDir, "src"),
         // built code
         output: path.resolve(projectDir, "public/built"),
@@ -63,7 +66,7 @@ export default utils.createWebpackConfig({
             // entry point relative to source folder
             entry: "lit-app/index.ts",
             // HTML template relative to source folder
-            template: "lit-app/index.hbs",
+            template: "lit-app/index.html",
             // root HTML element for lit-element applications
             element: "<ff-application></ff-application>",
             // Path prefix for assets referenced in the HTML template
@@ -83,7 +86,7 @@ export default utils.createWebpackConfig({
             // entry point relative to source folder
             entry: "react-app/index.tsx",
             // HTML template relative to source folder
-            template: "react-app/index.hbs",
+            template: "react-app/index.html",
             // Path prefix for assets referenced in the HTML template
             publicPath: "",
         }

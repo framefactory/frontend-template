@@ -20,12 +20,12 @@
         "sourceMap": true,
         "noEmit": true,
 
-        "baseUrl": "..",
         "paths": {
-            "@ffweb/core/*": [ "libs/core/src/*" ],
-            "@ffweb/browser/*": [ "libs/browser/src/*" ],
-            "@ffweb/ui/*": [ "libs/ui/src/*" ],
-            "@ffweb/lit/*": [ "libs/lit/src/*" ]
+            "@ffweb/core/*": [ "./libs/core/src/*" ],
+            "@ffweb/browser/*": [ "./libs/browser/src/*" ],
+            "@ffweb/ui/*": [ "./libs/ui/src/*" ],
+            "@ffweb/lit/*": [ "./libs/lit/src/*" ]
         }
-    }
+    },
+    "include": [ "src" ]
 }

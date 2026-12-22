@@ -1,20 +1,18 @@
 /**
  * Webpack configuration utilities
- * Version 4.7 Front-End
+ * Version 5.0
  *
- * Copyright 2024 Ralph Wiedemeier, Frame Factory GmbH
+ * Copyright 2026 Ralph Wiedemeier, Frame Factory GmbH
  * License: MIT
  */
 
 "use strict";
 
-
-import path from "path";
-import * as mkdirp from "mkdirp";
-import childProcess from "child_process";
+import fs from "node:fs";
+import path from "node:path";
+import childProcess from "node:child_process";
 import webpack from "webpack";
 
-import TerserPlugin from "terser-webpack-plugin";
 import MiniCssExtractPlugin from "mini-css-extract-plugin";
 import CssMinimizerPlugin from "css-minimizer-webpack-plugin";
 import HTMLWebpackPlugin from "html-webpack-plugin";
@@ -22,28 +20,57 @@ import ForkTsCheckerWebpackPlugin from "fork-ts-checker-webpack-plugin";
 import CopyWebpackPlugin from "copy-webpack-plugin";
 
 
+/**
+ * Loads environment variables from the given .env file, if it exists.
+ * Variables already set in the environment (e.g. by docker compose) take precedence.
+ */
+export function loadEnvFile(filePath)
+{
+    if (fs.existsSync(filePath)) {
+        process.loadEnvFile(filePath);
+    }
+}
+
+/**
+ * Returns the output of `git describe --tags`, or an empty string.
+ */
 export function getGitDescription()
 {
-    // execute git describe to retrieve project version
     let projectVersion = "";
     try {
-        projectVersion = childProcess.execSync("git describe --tags").toString().trim();
+        projectVersion = childProcess.execSync("git describe --tags", { stdio: "pipe" }).toString().trim();
     }
     catch {
         // do nothing
     }
 
-    return projectVersion
+    return projectVersion;
+}
+
+/**
+ * Returns the version field of the given package.json file, or an empty string.
+ */
+export function getPackageJsonVersion(filePath)
+{
+    let projectVersion = "";
+    try {
+        const content = fs.readFileSync(filePath, "utf8");
+        const data = JSON.parse(content);
+        projectVersion = data.version;
+    }
+    catch (e) {
+        console.warn(`[webpack.utils.js] can't read package.json: ${e.message}`);
+    }
+
+    return projectVersion;
 }
 
 export function createWebpackConfig(settings)
 {
     return (env, argv) => {
         const isDevMode = argv.mode !== undefined ? argv.mode !== "production" : process.env["NODE_ENV"] !== "production";
-        const componentKey = argv.env.component !== undefined ? argv.env.component : "all";
-    
-        //console.log(argv);
-    
+        const componentKey = env.component !== undefined ? env.component : "all";
+
         console.log(`
 WEBPACK - PROJECT BUILD CONFIGURATION
       build mode: ${isDevMode ? "development" : "production"}
@@ -52,28 +79,41 @@ WEBPACK - PROJECT BUILD CONFIGURATION
    output folder: ${settings.folders.output}
   modules folder: ${settings.folders.modules}
        `);
-    
+
         const components = settings.components;
         let configurations = null;
-    
+
         if (componentKey === "all") {
             configurations = Object.keys(components).map(key => createBuildConfiguration(key, settings, isDevMode));
         }
         else {
             configurations = [ createBuildConfiguration(componentKey, settings, isDevMode) ];
         }
-    
+
         if (configurations) {
+            // type checking in a separate process, ts-loader only transpiles.
+            // the checker covers the whole project, a single instance is sufficient
+            configurations[0].plugins.push(new ForkTsCheckerWebpackPlugin({
+                typescript: {
+                    configFile: settings.tsConfig,
+                },
+            }));
+
             if (settings.folders.assets) {
                 const copyAssetsPlugin = new CopyWebpackPlugin({
                     patterns: settings.folders.assets
                 });
                 configurations[0].plugins.push(copyAssetsPlugin);
+
+                // asset targets usually lie outside output.path, allow writing there explicitly
+                const output = configurations[0].output;
+                output.allowOutside = settings.folders.assets.map(asset => path.resolve(output.path, asset.to));
             }
-    
+
             if (settings.useDevServer) {
-                const devServerPort = process.env["DEV_SERVER_PORT"] || "9000";
-                const devServerWebsocketUrl = process.env["DEV_SERVER_WEBSOCKET_URL"] ||"ws://localhost:9000/ws";
+                const devServerPort = Number(process.env["DEV_SERVER_PORT"] || "8080");
+                // if not set, the client derives the URL from the page location
+                const devServerWebsocketUrl = process.env["DEV_SERVER_WEBSOCKET_URL"] || "auto://0.0.0.0:0/ws";
                 console.log(`
 WEBPACK - DEV SERVER
             port: ${devServerPort}
@@ -83,8 +123,12 @@ WEBPACK - DEV SERVER
                     static: [
                         settings.folders.output,
                         settings.folders.static,
+                        // copied assets only exist in memory during development, serve their sources directly
+                        ...(settings.folders.assets ?? []).map(asset => asset.from),
                     ],
 
+                    // listen on all interfaces, required when running inside a container
+                    host: "0.0.0.0",
                     port: devServerPort,
 
                     allowedHosts: "all",
@@ -94,7 +138,7 @@ WEBPACK - DEV SERVER
                         overlay: true,
                         webSocketURL: devServerWebsocketUrl
                     },
-                }
+                };
             }
 
             configurations.forEach(configuration => {
@@ -105,15 +149,15 @@ WEBPACK - DEV SERVER
                 }
             });
         }
-    
+
         return configurations;
-    };    
+    };
 }
 
 function createBuildConfiguration(key, settings, isDevMode)
 {
     const buildMode = isDevMode ? "development" : "production";
-    const component = settings.components[key]
+    const component = settings.components[key];
 
     if (component === undefined) {
         console.warn(`\n[webpack.utils.js] can't build, component not defined: '${key}'`);
@@ -126,13 +170,14 @@ function createBuildConfiguration(key, settings, isDevMode)
     const displayTitle = component.title + (isDevMode ? ` DEV ${componentVersion}` : "");
 
     const outputDir = component.subdir ? path.resolve(settings.folders.output, component.subdir) : settings.folders.output;
-    mkdirp.sync(outputDir);
 
-    const jsOutputFileName = path.join(settings.folders.jsFolder ?? "", "[name].js");
-    const cssOutputFileName = path.join(settings.folders.cssFolder ?? "", "[name].css");
+    // content hashes in production builds for cache busting
+    const hash = isDevMode ? "" : ".[contenthash:8]";
+    const jsOutputFileName = path.join(settings.folders.jsFolder ?? "", `[name]${hash}.js`);
+    const cssOutputFileName = path.join(settings.folders.cssFolder ?? "", `[name]${hash}.css`);
     const htmlOutputFileName = `${component.bundle}.html`;
     const htmlElement = component.element;
-    const publicPath = component.publicPath || "";
+    const publicPath = component.publicPath;
 
     console.log(`
 WEBPACK - COMPONENT BUILD CONFIGURATION
@@ -149,9 +194,10 @@ WEBPACK - COMPONENT BUILD CONFIGURATION
     `);
 
     const config = {
+        name: key,
         mode: buildMode,
         devtool: isDevMode ? "source-map" : false,
-        target: component.target || target,
+        target,
 
         entry: {
             [component.bundle]: path.resolve(settings.folders.source, component.entry),
@@ -159,7 +205,9 @@ WEBPACK - COMPONENT BUILD CONFIGURATION
 
         output: {
             path: outputDir,
-            filename: jsOutputFileName
+            filename: jsOutputFileName,
+            // remove stale (hashed) files from previous builds
+            clean: true,
         },
 
         watchOptions: {
@@ -172,10 +220,10 @@ WEBPACK - COMPONENT BUILD CONFIGURATION
             alias: settings.aliases,
             extensions: [".ts", ".tsx", ".js", ".jsx", ".json", ".wasm" ],
             extensionAlias: {
-                '.js': ['.js', '.ts'],
-                '.mjs': ['.mjs', '.mts'],
-                '.jsx': ['.jsx', '.tsx'],
-                '.mjsx': ['.mjsx', '.mtsx'],
+                ".js": [".js", ".ts"],
+                ".mjs": [".mjs", ".mts"],
+                ".jsx": [".jsx", ".tsx"],
+                ".mjsx": [".mjsx", ".mtsx"],
             },
         },
 
@@ -183,7 +231,8 @@ WEBPACK - COMPONENT BUILD CONFIGURATION
             minimize: !isDevMode,
 
             minimizer: [
-                new TerserPlugin({ parallel: true }),
+                // "..." keeps webpack's default minimizers (terser for JS)
+                "...",
                 new CssMinimizerPlugin(),
             ],
         },
@@ -197,51 +246,52 @@ WEBPACK - COMPONENT BUILD CONFIGURATION
             new MiniCssExtractPlugin({
                 filename: cssOutputFileName,
             }),
-            new ForkTsCheckerWebpackPlugin(),
         ],
 
         module: {
             rules: [
                 {
-                    // Enforce source maps for all javascript files
-                    enforce: "pre",
-                    test: /\.js$/,
-                    exclude: /node_modules/,
-                    loader: "source-map-loader",
-                },
-                {
                     // Typescript
                     test: /\.tsx?$/,
-                    use: [{
-                        loader: "ts-loader",
-                        options: { compilerOptions: { noEmit: false } },
-                    }],
+                    loader: "ts-loader",
+                    options: {
+                        configFile: settings.tsConfig,
+                        transpileOnly: true,
+                        compilerOptions: { noEmit: false },
+                    },
                 },
                 {
                     // WebAssembly
                     test: /\.wasm$/,
-                    type: "javascript/auto",
-                    loader: "file-loader",
-                    options: {
-                        name: '[path][name].[ext]',
+                    type: "asset/resource",
+                    generator: {
+                        filename: "[path][name][ext]",
                     },
                 },
                 {
                     // Raw text and shader files
                     test: /\.(txt|glsl|hlsl|frag|vert|fs|vs)$/,
-                    type: "asset/source"
+                    type: "asset/source",
                 },
                 {
                     // SCSS
                     test: /\.s[ac]ss$/i,
                     use: [
                         MiniCssExtractPlugin.loader,
-                        // isDevMode ? "style-loader" : MiniCssExtractPlugin.loader,
                         {
                             loader: "css-loader",
                             options: { url: false },
                         },
-                        'sass-loader',
+                        {
+                            loader: "sass-loader",
+                            options: {
+                                sourceMap: isDevMode,
+                                // see https://sass-lang.com/documentation/js-api/interfaces/options
+                                sassOptions: {
+                                    quietDeps: true,
+                                },
+                            },
+                        },
                     ],
                 },
                 {
@@ -249,26 +299,31 @@ WEBPACK - COMPONENT BUILD CONFIGURATION
                     test: /\.css$/,
                     use: [
                         MiniCssExtractPlugin.loader,
-                        // isDevMode ? "style-loader" : MiniCssExtractPlugin.loader,
                         {
                             loader: "css-loader",
                             options: { url: false },
-                        }
-                    ]
-                },
-                {
-                    // Handlebars templates
-                    test: /\.hbs$/,
-                    loader: "handlebars-loader",
+                        },
+                    ],
                 },
             ],
         },
     };
 
+    if (isDevMode) {
+        // use source maps of pre-built javascript files
+        config.module.rules.unshift({
+            enforce: "pre",
+            test: /\.js$/,
+            exclude: /node_modules/,
+            loader: "source-map-loader",
+        });
+    }
+
     if (component.template) {
+        // templates use html-webpack-plugin's built-in lodash syntax: <%= htmlWebpackPlugin.options.title %>
         config.plugins.push(new HTMLWebpackPlugin({
             filename: htmlOutputFileName,
-            publicPath: publicPath,
+            publicPath,
             template: path.resolve(settings.folders.source, component.template),
             title: displayTitle,
             version: componentVersion,
