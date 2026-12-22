@@ -28,6 +28,8 @@
     "clean": "rm -rf public/built",
     "format": "prettier --write src",
     "format:check": "prettier --check src",
+    "lint": "eslint src",
+    "typecheck": "tsc -p tsconfig.json",
     "up": "docker compose up -d; docker compose logs -f",
     "down": "docker compose stop; docker compose rm -f -v",
     "restart": "pnpm run down; pnpm run up",
