@@ -1,6 +1,6 @@
 {
     "compilerOptions": {
-        //"strict": true,
+        "strict": false,
         "forceConsistentCasingInFileNames": true,
         "checkJs": false,
         "allowJs": true,
@@ -13,7 +13,7 @@
         "skipLibCheck": true,
         "jsx": "react",
   
-        "target": "ES2021",
+        "target": "ES2022",
         "module": "NodeNext",
         "moduleResolution": "NodeNext",
   
